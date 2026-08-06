@@ -11,12 +11,14 @@ import { generateDealAiDraft } from "@/lib/sourceFileAiDraft";
 import {
   getSourceFileParserKind,
   getSourceFileUnsupportedReason,
-  parseSourceFileBytes
+  parseSourceFileBytes,
+  SourceFileOcrRequiredError
 } from "@/lib/sourceFileParser";
+import { extractSourceFileWithOpenAiOcr } from "@/lib/sourceFileOcr";
 import { SOURCE_FILES_BUCKET } from "@/lib/sourceFiles";
 import { normalizeSourceFileStoragePath } from "@/lib/sourceFiles";
 import { createSupabaseClient } from "@/lib/supabaseClient";
-import type { DealInsert, SourceFileInsert } from "@/types/supabase";
+import type { DealInsert, Json, SourceFileInsert } from "@/types/supabase";
 
 export type CreateDealActionState = {
   status: "idle" | "error";
@@ -28,6 +30,61 @@ export type UploadDealSourceFileActionState = {
   status: "idle" | "error";
   message: string;
 };
+
+export type ApplyDealDraftActionState = {
+  status: "idle" | "error";
+  message: string;
+};
+
+export const initialApplyDealDraftState: ApplyDealDraftActionState = {
+  status: "idle",
+  message: ""
+};
+
+const APPLY_DEAL_TEXT_FIELDS = new Set([
+  "property_name",
+  "address",
+  "property_type",
+  "structure",
+  "nearest_station",
+  "broker_name",
+  "memo"
+]);
+const APPLY_DEAL_NUMBER_FIELDS = new Set([
+  "asking_price",
+  "gross_yield_full",
+  "current_yield",
+  "monthly_rent_full",
+  "annual_rent_full",
+  "monthly_rent_current",
+  "annual_rent_current",
+  "built_year",
+  "building_age",
+  "land_area",
+  "building_area",
+  "total_units",
+  "walk_minutes"
+]);
+const APPLY_UNIT_NUMBER_FIELDS = [
+  "floor_area",
+  "rent_current",
+  "common_fee",
+  "parking_fee",
+  "other_fee",
+  "total_monthly_rent"
+] as const;
+const APPLY_SIMULATION_NUMBER_FIELDS = [
+  "purchase_price",
+  "monthly_rent_full",
+  "annual_rent_full",
+  "monthly_rent_current",
+  "annual_rent_current",
+  "occupancy_rate",
+  "operating_expense_monthly",
+  "repair_reserve_annual",
+  "fixed_asset_tax_annual",
+  "insurance_annual"
+] as const;
 
 function getRequiredString(formData: FormData, key: string) {
   const value = formData.get(key);
@@ -415,14 +472,28 @@ export async function processDealSourceFile(dealId: string, sourceFileId: string
 
   try {
     const bytes = new Uint8Array(await fileBlob.arrayBuffer());
-    const parsed = parseSourceFileBytes(sourceFile, bytes);
+    let parsed;
+
+    if (parserKind === "image_ocr") {
+      parsed = await extractSourceFileWithOpenAiOcr(sourceFile, bytes);
+    } else {
+      try {
+        parsed = parseSourceFileBytes(sourceFile, bytes);
+      } catch (error) {
+        if (!(error instanceof SourceFileOcrRequiredError)) {
+          throw error;
+        }
+
+        parsed = await extractSourceFileWithOpenAiOcr(sourceFile, bytes);
+      }
+    }
     const { error: updateError } = await supabase
       .from("source_files")
       .update({
         extracted_text: parsed.extractedText,
         extracted_json: parsed.extractedJson,
         page_count: parsed.pageCount ?? sourceFile.page_count ?? null,
-        estimated_cost: 0,
+        estimated_cost: parsed.usedOcr ? null : 0,
         processing_status: "parsed",
         processed_at: new Date().toISOString()
       })
@@ -461,7 +532,7 @@ async function markSourceFileParsingFailed(sourceFileId: string, message: string
     .update({
       processing_status: "failed",
       processed_at: timestamp,
-      estimated_cost: 0,
+      estimated_cost: null,
       notes
     })
     .eq("id", sourceFileId);
@@ -512,4 +583,148 @@ export async function extractDealDraftFromSourceFile(
   revalidatePath(`/deals/${dealId}`);
   revalidatePath(`/deals/${dealId}/sources`);
   revalidatePath(`/deals/${dealId}/sources/${sourceFileId}`);
+}
+
+export async function applyDealDraftFromSourceFile(
+  dealId: string,
+  sourceFileId: string,
+  _previousState: ApplyDealDraftActionState,
+  formData: FormData
+): Promise<ApplyDealDraftActionState> {
+  try {
+    const dealPatch: Record<string, string | number | null> = {};
+    const selectedDealFields = formData
+      .getAll("deal_field")
+      .filter((value): value is string => typeof value === "string");
+
+    for (const field of selectedDealFields) {
+      if (APPLY_DEAL_TEXT_FIELDS.has(field)) {
+        dealPatch[field] = getOptionalString(formData, `deal_${field}`);
+      } else if (APPLY_DEAL_NUMBER_FIELDS.has(field)) {
+        dealPatch[field] = getOptionalNonNegativeNumber(
+          formData,
+          `deal_${field}`,
+          field,
+          ["built_year", "building_age", "total_units", "walk_minutes"].includes(
+            field
+          )
+        );
+      }
+    }
+
+    const selectedUnitIndexes = formData
+      .getAll("unit_selected")
+      .map((value) => Number(value))
+      .filter((value) => Number.isInteger(value) && value >= 0);
+    const units = selectedUnitIndexes.map((index) => {
+      const prefix = `unit_${index}_`;
+      const unitName = getOptionalString(formData, `${prefix}unit_name`);
+
+      if (!unitName) {
+        throw new Error(`Rent Rollの行${index + 1}は部屋名が必要です。`);
+      }
+
+      const unit: Record<string, string | number | null> = {
+        unit_name: unitName,
+        layout: getOptionalString(formData, `${prefix}layout`),
+        occupancy_status: getOptionalString(
+          formData,
+          `${prefix}occupancy_status`
+        ),
+        tenant_name_masked: getOptionalString(
+          formData,
+          `${prefix}tenant_name_masked`
+        ),
+        notes: getOptionalString(formData, `${prefix}notes`)
+      };
+
+      APPLY_UNIT_NUMBER_FIELDS.forEach((field) => {
+        unit[field] = getOptionalNonNegativeNumber(
+          formData,
+          `${prefix}${field}`,
+          `Rent Roll ${index + 1} / ${field}`
+        );
+      });
+
+      return unit;
+    });
+
+    let simulation: Record<string, string | number | null> | null = null;
+
+    if (formData.get("apply_simulation") === "true") {
+      simulation = {
+        notes: getOptionalString(formData, "simulation_notes")
+      };
+      APPLY_SIMULATION_NUMBER_FIELDS.forEach((field) => {
+        simulation![field] = getOptionalNonNegativeNumber(
+          formData,
+          `simulation_${field}`,
+          `Simulation / ${field}`
+        );
+      });
+    }
+
+    if (
+      Object.keys(dealPatch).length === 0 &&
+      units.length === 0 &&
+      simulation === null
+    ) {
+      throw new Error("反映する項目を1つ以上選択してください。");
+    }
+
+    const supabase = createSupabaseClient();
+    const {
+      data: { user },
+      error: userError
+    } = await supabase.auth.getUser();
+
+    if (userError || !user) {
+      throw new Error("ログインセッションを確認できません。再ログインしてください。");
+    }
+
+    const { error } = await supabase.rpc("apply_deal_source_draft", {
+      p_deal_id: dealId,
+      p_source_file_id: sourceFileId,
+      p_deal_patch: dealPatch as Json,
+      p_units: units as Json,
+      p_simulation: simulation as Json
+    });
+
+    if (error) {
+      throw new Error(`Applyに失敗しました: ${error.message}`);
+    }
+
+    revalidatePath("/deals");
+    revalidatePath(`/deals/${dealId}`);
+    revalidatePath(`/deals/${dealId}/sources`);
+    revalidatePath(`/deals/${dealId}/sources/${sourceFileId}`);
+  } catch (error) {
+    return {
+      status: "error",
+      message: error instanceof Error ? error.message : "Applyに失敗しました。"
+    };
+  }
+
+  redirect(`/deals/${dealId}/sources/${sourceFileId}?applied=1`);
+}
+
+function getOptionalNonNegativeNumber(
+  formData: FormData,
+  key: string,
+  label: string,
+  integer = false
+) {
+  const value = formData.get(key);
+
+  if (typeof value !== "string" || value.trim() === "") {
+    return null;
+  }
+
+  const parsed = Number(value);
+
+  if (!Number.isFinite(parsed) || parsed < 0 || (integer && !Number.isInteger(parsed))) {
+    throw new Error(`${label}は0以上の${integer ? "整数" : "数値"}で入力してください。`);
+  }
+
+  return parsed;
 }

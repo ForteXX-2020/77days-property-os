@@ -1,10 +1,11 @@
 import { inflateRawSync, inflateSync } from "node:zlib";
 import type { Json, SourceFileRow } from "@/types/supabase";
 
-type ParsedSourceFileResult = {
+export type ParsedSourceFileResult = {
   extractedText: string;
   extractedJson: Json;
   pageCount?: number | null;
+  usedOcr?: boolean;
 };
 
 type ZipEntry = {
@@ -27,6 +28,19 @@ type XlsxSheetParseResult = {
 const TEXT_DECODER = new TextDecoder("utf-8");
 const MAX_TEXT_ROWS = 50;
 const MAX_JSON_ROWS = 1000;
+const OCR_IMAGE_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif"
+]);
+
+export class SourceFileOcrRequiredError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SourceFileOcrRequiredError";
+  }
+}
 
 export function getSourceFileParserKind(sourceFile: SourceFileRow) {
   const fileName = sourceFile.file_name.toLowerCase();
@@ -48,6 +62,13 @@ export function getSourceFileParserKind(sourceFile: SourceFileRow) {
     return "pdf";
   }
 
+  if (
+    OCR_IMAGE_TYPES.has(fileType) ||
+    /\.(?:png|jpe?g|webp|gif)$/.test(fileName)
+  ) {
+    return "image_ocr";
+  }
+
   return null;
 }
 
@@ -57,10 +78,10 @@ export function isSourceFileParserSupported(sourceFile: SourceFileRow) {
 
 export function getSourceFileUnsupportedReason(sourceFile: SourceFileRow) {
   if (sourceFile.file_type?.startsWith("image/")) {
-    return "Image OCR is not implemented yet.";
+    return "OCR supports PNG, JPEG, WEBP, and non-animated GIF images.";
   }
 
-  return "Parser supports CSV, XLSX, and text PDF files only.";
+  return "Parser supports CSV, XLSX, PDF, PNG, JPEG, WEBP, and GIF files.";
 }
 
 export function parseSourceFileBytes(
@@ -79,6 +100,10 @@ export function parseSourceFileBytes(
 
   if (parserKind === "pdf") {
     return parsePdf(bytes, sourceFile);
+  }
+
+  if (parserKind === "image_ocr") {
+    throw new SourceFileOcrRequiredError("Image files require OCR processing.");
   }
 
   throw new Error(getSourceFileUnsupportedReason(sourceFile));
@@ -532,7 +557,9 @@ function parsePdf(bytes: Uint8Array, sourceFile: SourceFileRow) {
   const extractedText = streamTexts.join("\n").trim();
 
   if (!extractedText) {
-    throw new Error("No embedded PDF text found. Scanned PDF OCR is not implemented yet.");
+    throw new SourceFileOcrRequiredError(
+      "No embedded PDF text found. Falling back to scanned PDF OCR."
+    );
   }
 
   return {

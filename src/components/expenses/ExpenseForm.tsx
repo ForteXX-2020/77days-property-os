@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFormState, useFormStatus } from "react-dom";
 import { createPropertyExpense } from "@/app/expenses/actions";
-import { getPropertyLabel, getUnitLabel } from "@/lib/expenses";
+import { getPropertyLabel, getUnitLabel } from "@/lib/expenseLabels";
 import type { GenericPropertyRow, GenericUnitRow } from "@/types/supabase";
 
 const cashflowCategories = [

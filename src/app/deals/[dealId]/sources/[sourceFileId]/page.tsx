@@ -9,7 +9,10 @@ import {
   getDealSourceFile
 } from "@/lib/sourceFiles";
 import { MissingEnvError } from "@/lib/env";
-import type { Json } from "@/types/supabase";
+import {
+  getAiDraftFromExtractedJson,
+  getParserResultFromExtractedJson
+} from "@/lib/sourceFileDraft";
 
 export const dynamic = "force-dynamic";
 
@@ -18,34 +21,16 @@ type SourceFileDetailPageProps = {
     dealId: string;
     sourceFileId: string;
   };
+  searchParams: { applied?: string };
 };
 
 function formatText(value: string | null | undefined) {
   return value ?? "-";
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-
-function getAiDraft(extractedJson: Json | null | undefined) {
-  if (isRecord(extractedJson) && "ai_draft" in extractedJson) {
-    return extractedJson.ai_draft as Json;
-  }
-
-  return null;
-}
-
-function getParserResult(extractedJson: Json | null | undefined) {
-  if (isRecord(extractedJson) && "parser_result" in extractedJson) {
-    return extractedJson.parser_result as Json;
-  }
-
-  return extractedJson ?? null;
-}
-
 export default async function SourceFileDetailPage({
-  params
+  params,
+  searchParams
 }: SourceFileDetailPageProps) {
   try {
     const sourceFile = await getDealSourceFile(
@@ -64,11 +49,18 @@ export default async function SourceFileDetailPage({
       sourceFile.processing_status
     );
     const canExtractDraft = isParsed && hasParserOutput;
-    const aiDraft = getAiDraft(sourceFile.extracted_json);
-    const parserResult = getParserResult(sourceFile.extracted_json);
+    const aiDraft = getAiDraftFromExtractedJson(sourceFile.extracted_json);
+    const parserResult = getParserResultFromExtractedJson(
+      sourceFile.extracted_json
+    );
 
     return (
       <div className="space-y-6">
+        {searchParams.applied === "1" ? (
+          <section className="rounded border border-moss/30 bg-moss/10 p-4 text-sm font-semibold text-ink">
+            Review &amp; Applyが完了しました。Deal、Rent Roll、Simulationに選択内容を反映しました。
+          </section>
+        ) : null}
         <section className="rounded border border-ink/10 bg-white p-5 shadow-panel">
           <Link
             href={`/deals/${params.dealId}/sources`}
@@ -135,10 +127,20 @@ export default async function SourceFileDetailPage({
               </p>
             </div>
             {canExtractDraft ? (
-              <ExtractDealDraftButton
-                dealId={params.dealId}
-                sourceFileId={sourceFile.id}
-              />
+              <div className="flex flex-wrap gap-2">
+                <ExtractDealDraftButton
+                  dealId={params.dealId}
+                  sourceFileId={sourceFile.id}
+                />
+                {aiDraft ? (
+                  <Link
+                    href={`/deals/${params.dealId}/sources/${sourceFile.id}/review`}
+                    className="rounded-lg border-2 border-black bg-moss px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:opacity-90"
+                  >
+                    Review &amp; Apply
+                  </Link>
+                ) : null}
+              </div>
             ) : null}
           </div>
           <pre className="mt-4 max-h-[520px] overflow-auto rounded border border-ink/10 bg-paper/60 p-4 text-xs leading-5 text-ink/80">

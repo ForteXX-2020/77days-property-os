@@ -1,17 +1,31 @@
-import { createClient } from "@supabase/supabase-js";
+import "server-only";
+
+import { createServerClient } from "@supabase/ssr";
+import { cookies } from "next/headers";
 import { getRequiredEnv } from "@/lib/env";
 import type { Database } from "@/types/supabase";
 
 export function createSupabaseClient() {
   const env = getRequiredEnv();
+  const cookieStore = cookies();
 
-  return createClient<Database>(
-    env.NEXT_PUBLIC_SUPABASE_URL,
-    env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+  return createServerClient<Database>(
+    env.supabaseUrl,
+    env.supabaseKey,
     {
-      auth: {
-        persistSession: false,
-        autoRefreshToken: false
+      cookies: {
+        getAll() {
+          return cookieStore.getAll();
+        },
+        setAll(cookiesToSet) {
+          try {
+            cookiesToSet.forEach(({ name, value, options }) => {
+              cookieStore.set(name, value, options);
+            });
+          } catch {
+            // Server Components cannot write cookies. Middleware refreshes them.
+          }
+        }
       }
     }
   );

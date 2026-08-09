@@ -333,6 +333,106 @@ export async function updateDealOverview(
   return { status: "success", message: "Deal overview updated." };
 }
 
+export async function setDealCoverPhoto(
+  dealId: string,
+  sourceFileId: string
+) {
+  const supabase = createSupabaseClient();
+  const {
+    data: { user },
+    error: userError
+  } = await supabase.auth.getUser();
+
+  if (userError || !user) {
+    throw new Error("Authentication is required.");
+  }
+
+  const { data: deal, error: dealError } = await supabase
+    .from("deals")
+    .select("id, owner_user_id, deleted_at")
+    .eq("id", dealId)
+    .maybeSingle();
+
+  if (dealError) {
+    throw new Error(`Failed to validate Deal ownership: ${dealError.message}`);
+  }
+
+  if (!deal || deal.owner_user_id !== user.id || deal.deleted_at) {
+    throw new Error("Active owned Deal was not found.");
+  }
+
+  const { data: sourceFile, error: sourceFileError } = await supabase
+    .from("source_files")
+    .select("id, deal_id, document_type, file_type")
+    .eq("id", sourceFileId)
+    .eq("deal_id", dealId)
+    .maybeSingle();
+
+  if (sourceFileError) {
+    throw new Error(`Failed to validate photo: ${sourceFileError.message}`);
+  }
+
+  if (
+    !sourceFile ||
+    sourceFile.document_type !== "photos" ||
+    !sourceFile.file_type?.startsWith("image/")
+  ) {
+    throw new Error("Select an image uploaded with document type Photos.");
+  }
+
+  const { data: updatedDeal, error: updateError } = await supabase
+    .from("deals")
+    .update({ cover_source_file_id: sourceFile.id })
+    .eq("id", dealId)
+    .eq("owner_user_id", user.id)
+    .is("deleted_at", null)
+    .select("id")
+    .maybeSingle();
+
+  if (updateError) {
+    throw new Error(`Failed to set the cover photo: ${updateError.message}`);
+  }
+
+  if (!updatedDeal) {
+    throw new Error("Owned Deal was not found.");
+  }
+
+  revalidatePath("/deals");
+  revalidatePath(`/deals/${dealId}`);
+}
+
+export async function clearDealCoverPhoto(dealId: string) {
+  const supabase = createSupabaseClient();
+  const {
+    data: { user },
+    error: userError
+  } = await supabase.auth.getUser();
+
+  if (userError || !user) {
+    throw new Error("Authentication is required.");
+  }
+
+  const { data: updatedDeal, error } = await supabase
+    .from("deals")
+    .update({ cover_source_file_id: null })
+    .eq("id", dealId)
+    .eq("owner_user_id", user.id)
+    .is("deleted_at", null)
+    .select("id")
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Failed to clear the cover photo: ${error.message}`);
+  }
+
+  if (!updatedDeal) {
+    throw new Error("Owned Deal was not found.");
+  }
+
+  revalidatePath("/deals");
+  revalidatePath(`/deals/${dealId}`);
+}
+
 export async function softDeleteDeal(dealId: string) {
   const supabase = createSupabaseClient();
   const { error } = await supabase

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { DataError } from "@/components/data-error";
 import { DeleteDealButton, RestoreDealButton } from "@/components/deals/DealActions";
 import { DealOverviewForm } from "@/components/deals/DealOverviewForm";
+import { DealPhotoGallery } from "@/components/deals/DealPhotoGallery";
 import { SourceFilesTable } from "@/components/deals/SourceFilesTable";
 import { EmptyState } from "@/components/empty-state";
 import { EnvError } from "@/components/env-error";
@@ -14,6 +15,7 @@ import {
 } from "@/lib/data";
 import { MissingEnvError } from "@/lib/env";
 import { formatJpy, formatNumber, formatPercent, formatRatio } from "@/lib/format";
+import { createSourceFileSignedUrlMap } from "@/lib/sourceFiles";
 import {
   DD_STAGE_LABELS,
   DD_STAGE_OPTIONS,
@@ -83,12 +85,27 @@ export default async function DealDetailPage({ params }: DealDetailPageProps) {
       notFound();
     }
 
+    const photoFiles = sourceFiles.filter(
+      (sourceFile) =>
+        sourceFile.document_type === "photos" &&
+        sourceFile.file_type?.startsWith("image/")
+    );
+    const photoSignedUrls = await createSourceFileSignedUrlMap(photoFiles);
+    const coverImageUrl = deal.cover_source_file_id
+      ? photoSignedUrls[deal.cover_source_file_id] ?? deal.cover_image_url
+      : deal.cover_image_url;
+
     return (
       <div className="space-y-6">
-        <DealHero deal={deal} />
+        <DealHero deal={deal} coverImageUrl={coverImageUrl} />
         {deal.deleted_at ? <DeletedDealNotice deal={deal} /> : null}
         <DdMilestones deal={deal} />
         {!deal.deleted_at ? <DealOverview deal={deal} /> : null}
+        <DealPhotos
+          deal={deal}
+          photoFiles={photoFiles}
+          photoSignedUrls={photoSignedUrls}
+        />
         <KeyMetrics deal={deal} units={units} sourceFiles={sourceFiles} />
         <SourceFilesList dealId={deal.id} sourceFiles={sourceFiles} />
         <RentRollList units={units} />
@@ -109,7 +126,13 @@ export default async function DealDetailPage({ params }: DealDetailPageProps) {
   }
 }
 
-function DealHero({ deal }: { deal: DealRow }) {
+function DealHero({
+  deal,
+  coverImageUrl
+}: {
+  deal: DealRow;
+  coverImageUrl?: string | null;
+}) {
   return (
     <section className="rounded border border-ink/10 bg-white p-6 shadow-panel">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -128,18 +151,18 @@ function DealHero({ deal }: { deal: DealRow }) {
       <div
         role="img"
         aria-label={
-          deal.cover_image_url
+          coverImageUrl
             ? `${deal.property_name ?? deal.deal_name} cover`
             : "No property photo"
         }
         className="mt-4 aspect-video max-h-[28rem] w-full rounded-lg border border-ink/10 bg-gradient-to-br from-stone-200 via-stone-100 to-yellow-100 bg-cover bg-center"
         style={
-          deal.cover_image_url
-            ? { backgroundImage: `url(${JSON.stringify(deal.cover_image_url)})` }
+          coverImageUrl
+            ? { backgroundImage: `url(${JSON.stringify(coverImageUrl)})` }
             : undefined
         }
       >
-        {!deal.cover_image_url ? (
+        {!coverImageUrl ? (
           <div className="flex h-full items-center justify-center font-semibold text-ink/40">
             No property photo
           </div>
@@ -161,7 +184,7 @@ function DealHero({ deal }: { deal: DealRow }) {
           <p>
             <span className="font-semibold text-ink">DD stage:</span>{" "}
             {DD_STAGE_LABELS[
-              (deal.dd_stage ?? "initial_review") as DdStage
+              (deal.dd_stage ?? "inquiry") as DdStage
             ] ?? deal.dd_stage}
           </p>
           <p>
@@ -221,7 +244,7 @@ function DeletedDealNotice({ deal }: { deal: DealRow }) {
 
 function DdMilestones({ deal }: { deal: DealRow }) {
   const currentIndex = DD_STAGE_OPTIONS.indexOf(
-    (deal.dd_stage ?? "initial_review") as DdStage
+    (deal.dd_stage ?? "inquiry") as DdStage
   );
 
   return (
@@ -263,6 +286,32 @@ function DealOverview({ deal }: { deal: DealRow }) {
         keep the DD stage current.
       </p>
       <DealOverviewForm deal={deal} />
+    </section>
+  );
+}
+
+function DealPhotos({
+  deal,
+  photoFiles,
+  photoSignedUrls
+}: {
+  deal: DealRow;
+  photoFiles: SourceFileRow[];
+  photoSignedUrls: Record<string, string>;
+}) {
+  return (
+    <section className="rounded border border-ink/10 bg-white p-5 shadow-panel">
+      <SectionHeading eyebrow="Photos" title="Property Photo Library" />
+      <DealPhotoGallery
+        dealId={deal.id}
+        readOnly={Boolean(deal.deleted_at)}
+        photos={photoFiles.map((photoFile) => ({
+          id: photoFile.id,
+          fileName: photoFile.file_name,
+          signedUrl: photoSignedUrls[photoFile.id],
+          isCover: deal.cover_source_file_id === photoFile.id
+        }))}
+      />
     </section>
   );
 }

@@ -8,6 +8,7 @@ import { getDeals, getDeletedDeals } from "@/lib/data";
 import { MissingEnvError } from "@/lib/env";
 import { formatJpy, formatPercent } from "@/lib/format";
 import { DD_STAGE_LABELS, type DdStage } from "@/lib/dealConstants";
+import { createDealCoverSignedUrlMap } from "@/lib/sourceFiles";
 import type { DealRow } from "@/types/supabase";
 
 export const dynamic = "force-dynamic";
@@ -54,6 +55,7 @@ export default async function DealsPage() {
       getDeals(),
       getDeletedDeals()
     ]);
+    const coverSignedUrls = await createDealCoverSignedUrlMap(deals);
 
     return (
       <div>
@@ -84,7 +86,7 @@ export default async function DealsPage() {
             {deals.length === 0 ? (
               <EmptyState message="No deals were returned." />
             ) : (
-              <DealCards deals={deals} />
+              <DealCards deals={deals} coverSignedUrls={coverSignedUrls} />
             )}
           </div>
         </section>
@@ -121,12 +123,19 @@ export default async function DealsPage() {
   }
 }
 
-function DealCards({ deals }: { deals: DealRow[] }) {
+function DealCards({
+  deals,
+  coverSignedUrls
+}: {
+  deals: DealRow[];
+  coverSignedUrls: Record<string, string>;
+}) {
   return (
     <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
       {deals.map((deal) => {
-        const stage = (deal.dd_stage ?? "initial_review") as DdStage;
+        const stage = (deal.dd_stage ?? "inquiry") as DdStage;
         const stageLabel = DD_STAGE_LABELS[stage] ?? stage;
+        const coverImageUrl = coverSignedUrls[deal.id] ?? deal.cover_image_url;
 
         return (
           <article
@@ -136,18 +145,18 @@ function DealCards({ deals }: { deals: DealRow[] }) {
             <div
               role="img"
               aria-label={
-                deal.cover_image_url
+                coverImageUrl
                   ? `${deal.property_name ?? deal.deal_name} cover`
                   : "No property photo"
               }
               className="aspect-video bg-gradient-to-br from-stone-200 via-stone-100 to-yellow-100 bg-cover bg-center"
               style={
-                deal.cover_image_url
-                  ? { backgroundImage: `url(${JSON.stringify(deal.cover_image_url)})` }
+                coverImageUrl
+                  ? { backgroundImage: `url(${JSON.stringify(coverImageUrl)})` }
                   : undefined
               }
             >
-              {!deal.cover_image_url ? (
+              {!coverImageUrl ? (
                 <div className="flex h-full items-center justify-center text-sm font-semibold text-ink/40">
                   No property photo
                 </div>

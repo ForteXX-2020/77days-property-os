@@ -26,7 +26,7 @@ export function DealOverviewForm({ deal }: { deal: DealRow }) {
         <span className="text-sm font-medium text-ink/70">DD stage</span>
         <select
           name="dd_stage"
-          defaultValue={deal.dd_stage ?? "initial_review"}
+          defaultValue={deal.dd_stage ?? "inquiry"}
           className="mt-1 w-full rounded border border-ink/15 bg-white px-3 py-2 text-sm text-ink"
         >
           {DD_STAGE_OPTIONS.map((stage) => (

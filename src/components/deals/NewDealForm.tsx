@@ -395,7 +395,7 @@ export function NewDealForm() {
           <span className="text-sm font-medium text-ink/70">DD stage</span>
           <select
             name="dd_stage"
-            defaultValue="initial_review"
+            defaultValue="inquiry"
             className="mt-1 w-full rounded border border-ink/15 bg-white px-3 py-2 text-sm text-ink"
           >
             {DD_STAGE_OPTIONS.map((option) => (

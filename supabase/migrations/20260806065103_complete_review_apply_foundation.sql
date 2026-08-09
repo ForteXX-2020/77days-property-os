@@ -122,6 +122,111 @@ create index if not exists deal_units_source_file_id_idx
 create index if not exists deal_simulations_source_file_id_idx
   on public.deal_simulations(source_file_id);
 
+create index if not exists property_expenses_source_file_id_idx
+  on public.property_expenses(source_file_id);
+
+-- Install owner defaults and the one-time backfill helper before the RLS
+-- migration. This lets the auth-aware app create owned rows while the initial
+-- owner is registered and existing data is backfilled.
+create schema if not exists private;
+revoke all on schema private from public, anon, authenticated;
+
+alter table public.properties alter column user_id set default auth.uid();
+alter table public.units alter column user_id set default auth.uid();
+alter table public.loans alter column user_id set default auth.uid();
+alter table public.rent_payments alter column user_id set default auth.uid();
+alter table public.loan_payments alter column user_id set default auth.uid();
+alter table public.deals alter column owner_user_id set default auth.uid();
+
+do $$
+begin
+  alter table public.properties
+    add constraint properties_user_id_fkey
+    foreign key (user_id) references auth.users(id) on delete restrict;
+exception when duplicate_object then null;
+end;
+$$;
+
+do $$
+begin
+  alter table public.units
+    add constraint units_user_id_fkey
+    foreign key (user_id) references auth.users(id) on delete restrict;
+exception when duplicate_object then null;
+end;
+$$;
+
+do $$
+begin
+  alter table public.loans
+    add constraint loans_user_id_fkey
+    foreign key (user_id) references auth.users(id) on delete restrict;
+exception when duplicate_object then null;
+end;
+$$;
+
+do $$
+begin
+  alter table public.rent_payments
+    add constraint rent_payments_user_id_fkey
+    foreign key (user_id) references auth.users(id) on delete restrict;
+exception when duplicate_object then null;
+end;
+$$;
+
+do $$
+begin
+  alter table public.loan_payments
+    add constraint loan_payments_user_id_fkey
+    foreign key (user_id) references auth.users(id) on delete restrict;
+exception when duplicate_object then null;
+end;
+$$;
+
+create or replace function private.assign_initial_owner(p_user_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not exists (
+    select 1
+    from auth.users u
+    where u.id = p_user_id
+  ) then
+    raise exception 'The requested initial owner does not exist in auth.users';
+  end if;
+
+  update public.properties set user_id = p_user_id where user_id is null;
+  update public.units set user_id = p_user_id where user_id is null;
+  update public.loans set user_id = p_user_id where user_id is null;
+  update public.rent_payments set user_id = p_user_id where user_id is null;
+  update public.loan_payments set user_id = p_user_id where user_id is null;
+  update public.deals set owner_user_id = p_user_id where owner_user_id is null;
+
+  update public.ingestion_runs
+  set owner_user_id = p_user_id
+  where owner_user_id is null;
+
+  update public.deal_journal_entries
+  set owner_user_id = p_user_id
+  where owner_user_id is null;
+
+  update public.deal_sources
+  set owner_user_id = p_user_id
+  where owner_user_id is null;
+
+  update storage.objects
+  set owner_id = p_user_id::text
+  where bucket_id = 'source-files'
+    and owner_id is null;
+end;
+$$;
+
+revoke all on function private.assign_initial_owner(uuid)
+  from public, anon, authenticated, service_role;
+
 create or replace function public.apply_deal_source_draft(
   p_deal_id uuid,
   p_source_file_id uuid,
@@ -162,6 +267,13 @@ begin
     raise exception 'Owned deal/source file pair was not found.' using errcode = '42501';
   end if;
 
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(
+      p_deal_id::text || ':' || p_source_file_id::text,
+      0
+    )
+  );
+
   update public.deals
   set
     property_name = case when p_deal_patch ? 'property_name' then nullif(p_deal_patch ->> 'property_name', '') else property_name end,
@@ -199,44 +311,48 @@ begin
     end
   where id = p_deal_id;
 
-  delete from public.deal_units
-  where deal_id = p_deal_id and source_file_id = p_source_file_id;
+  -- An empty array means that no unit rows were selected for Apply. Preserve
+  -- previously applied source rows instead of treating it as delete-all.
+  if jsonb_array_length(coalesce(p_units, '[]'::jsonb)) > 0 then
+    delete from public.deal_units
+    where deal_id = p_deal_id and source_file_id = p_source_file_id;
 
-  insert into public.deal_units (
-    deal_id,
-    source_file_id,
-    unit_name,
-    floor_area,
-    layout,
-    rent_amount,
-    rent_current,
-    common_fee,
-    parking_fee,
-    other_fee,
-    total_monthly_rent,
-    occupancy_status,
-    tenant_name_masked,
-    notes
-  )
-  select
-    p_deal_id,
-    p_source_file_id,
-    nullif(row_data ->> 'unit_name', ''),
-    nullif(row_data ->> 'floor_area', '')::numeric,
-    nullif(row_data ->> 'layout', ''),
-    nullif(row_data ->> 'rent_current', '')::numeric,
-    nullif(row_data ->> 'rent_current', '')::numeric,
-    nullif(row_data ->> 'common_fee', '')::numeric,
-    nullif(row_data ->> 'parking_fee', '')::numeric,
-    nullif(row_data ->> 'other_fee', '')::numeric,
-    nullif(row_data ->> 'total_monthly_rent', '')::numeric,
-    nullif(row_data ->> 'occupancy_status', ''),
-    nullif(row_data ->> 'tenant_name_masked', ''),
-    nullif(row_data ->> 'notes', '')
-  from jsonb_array_elements(coalesce(p_units, '[]'::jsonb)) as rows(row_data)
-  where nullif(row_data ->> 'unit_name', '') is not null;
+    insert into public.deal_units (
+      deal_id,
+      source_file_id,
+      unit_name,
+      floor_area,
+      layout,
+      rent_amount,
+      rent_current,
+      common_fee,
+      parking_fee,
+      other_fee,
+      total_monthly_rent,
+      occupancy_status,
+      tenant_name_masked,
+      notes
+    )
+    select
+      p_deal_id,
+      p_source_file_id,
+      nullif(row_data ->> 'unit_name', ''),
+      nullif(row_data ->> 'floor_area', '')::numeric,
+      nullif(row_data ->> 'layout', ''),
+      nullif(row_data ->> 'rent_current', '')::numeric,
+      nullif(row_data ->> 'rent_current', '')::numeric,
+      nullif(row_data ->> 'common_fee', '')::numeric,
+      nullif(row_data ->> 'parking_fee', '')::numeric,
+      nullif(row_data ->> 'other_fee', '')::numeric,
+      nullif(row_data ->> 'total_monthly_rent', '')::numeric,
+      nullif(row_data ->> 'occupancy_status', ''),
+      nullif(row_data ->> 'tenant_name_masked', ''),
+      nullif(row_data ->> 'notes', '')
+    from jsonb_array_elements(coalesce(p_units, '[]'::jsonb)) as rows(row_data)
+    where nullif(row_data ->> 'unit_name', '') is not null;
 
-  get diagnostics v_unit_count = row_count;
+    get diagnostics v_unit_count = row_count;
+  end if;
 
   if p_simulation is not null then
     if jsonb_typeof(p_simulation) <> 'object' then

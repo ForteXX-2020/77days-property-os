@@ -48,13 +48,23 @@ npm run dev
    and Simulation candidates.
 
 Supabase Auth and ownership-scoped RLS protect portfolio, DD, research-history,
-Storage, and view access. After the intended initial owner registers, copy that
-user's UUID from Supabase Authentication and run this once in the SQL editor:
+Storage, and view access. Use this rollout order for an existing workspace:
+
+1. Apply `20260806065103_complete_review_apply_foundation.sql`.
+2. Deploy the auth-aware app and register the intended initial owner.
+3. Copy that user's UUID from Supabase Authentication and run this once in the
+   SQL editor:
 
 ```sql
 select private.assign_initial_owner('<AUTH_USER_UUID>'::uuid);
 ```
 
-This assigns only existing unowned rows. Do not commit the real user UUID,
-email address, or an email-derived hash. Subsequent users receive isolated empty
-workspaces.
+4. Verify that the workspace owner columns and `storage.objects.owner_id` for
+   `source-files` contain no null values.
+5. Apply `20260806065104_secure_authenticated_workspace.sql` and smoke-test the
+   dashboard, Deal list/detail, source-file upload/download, and Review & Apply.
+
+The RLS migration aborts before changing policies if no Auth user exists or any
+owner field is still null. The helper assigns only existing unowned rows. Do not
+commit the real user UUID, email address, or an email-derived hash. Subsequent
+users receive isolated empty workspaces.

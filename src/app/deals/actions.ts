@@ -16,7 +16,11 @@ import {
 } from "@/lib/sourceFileParser";
 import { extractSourceFileWithOpenAiOcr } from "@/lib/sourceFileOcr";
 import { SOURCE_FILES_BUCKET } from "@/lib/sourceFiles";
-import { normalizeSourceFileStoragePath } from "@/lib/sourceFiles";
+import {
+  isDealSourceFileStoragePath,
+  normalizeSourceFileStoragePath,
+  SOURCE_FILE_MAX_UPLOAD_BYTES
+} from "@/lib/sourceFilePresentation";
 import { createSupabaseClient } from "@/lib/supabaseClient";
 import type { DealInsert, Json, SourceFileInsert } from "@/types/supabase";
 
@@ -27,7 +31,7 @@ export type CreateDealActionState = {
 };
 
 export type UploadDealSourceFileActionState = {
-  status: "idle" | "error";
+  status: "idle" | "success" | "error";
   message: string;
 };
 
@@ -144,27 +148,6 @@ function getMetricInput(formData: FormData) {
   };
 }
 
-function safeFileName(fileName: string) {
-  const trimmed = fileName.trim();
-  const fallback = "source-file";
-  const lastDotIndex = trimmed.lastIndexOf(".");
-  const baseName =
-    lastDotIndex > 0 ? trimmed.slice(0, lastDotIndex) : trimmed || fallback;
-  const extension = lastDotIndex > 0 ? trimmed.slice(lastDotIndex) : "";
-  const safeBaseName =
-    baseName
-      .normalize("NFKD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/[^a-zA-Z0-9._-]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 80) || fallback;
-  const safeExtension = extension
-    .replace(/[^a-zA-Z0-9.]/g, "")
-    .slice(0, 16);
-
-  return `${safeBaseName}${safeExtension}`;
-}
-
 function getDocumentType(formData: FormData) {
   const value = getOptionalString(formData, "document_type");
 
@@ -178,24 +161,6 @@ function getDocumentType(formData: FormData) {
   }
 
   throw new Error("document_type is required.");
-}
-
-function getRequiredFile(formData: FormData) {
-  const value = formData.get("file");
-
-  if (!(value instanceof File) || value.size === 0) {
-    throw new Error("File is required.");
-  }
-
-  return value;
-}
-
-function getOriginalFileName(formData: FormData, file: File) {
-  const value = formData.get("original_file_name");
-  const fileName =
-    typeof value === "string" && value.trim() !== "" ? value : file.name;
-
-  return fileName.normalize("NFC");
 }
 
 export async function createDeal(
@@ -304,15 +269,27 @@ export async function restoreDeal(dealId: string) {
   revalidatePath(`/deals/${dealId}`);
 }
 
-export async function uploadDealSourceFile(
+export async function registerUploadedDealSourceFile(
   dealId: string,
   _previousState: UploadDealSourceFileActionState,
   formData: FormData
 ): Promise<UploadDealSourceFileActionState> {
   const supabase = createSupabaseClient();
+  const {
+    data: { user },
+    error: userError
+  } = await supabase.auth.getUser();
+
+  if (userError || !user) {
+    return {
+      status: "error",
+      message: "Authentication is required."
+    };
+  }
+
   const { data: deal, error: dealError } = await supabase
     .from("deals")
-    .select("id")
+    .select("id, owner_user_id")
     .eq("id", dealId)
     .maybeSingle();
 
@@ -330,12 +307,30 @@ export async function uploadDealSourceFile(
     };
   }
 
-  let file: File;
   let documentType: string;
+  let originalFileName: string;
+  let storagePath: string;
+  let fileSize: number;
 
   try {
-    file = getRequiredFile(formData);
     documentType = getDocumentType(formData);
+    originalFileName = getRequiredString(formData, "original_file_name").normalize(
+      "NFC"
+    );
+    storagePath = getRequiredString(formData, "storage_path");
+    fileSize = Number(getRequiredString(formData, "file_size"));
+
+    if (!Number.isSafeInteger(fileSize) || fileSize <= 0) {
+      throw new Error("File size is invalid.");
+    }
+
+    if (fileSize > SOURCE_FILE_MAX_UPLOAD_BYTES) {
+      throw new Error("File must be 49 MB or smaller.");
+    }
+
+    if (!isDealSourceFileStoragePath(dealId, storagePath)) {
+      throw new Error("Storage path does not belong to this Deal.");
+    }
   } catch (error) {
     return {
       status: "error",
@@ -343,48 +338,21 @@ export async function uploadDealSourceFile(
     };
   }
 
-  const notes = getOptionalString(formData, "notes");
-  const originalFileName = getOriginalFileName(formData, file);
-  const safeStorageFileName = safeFileName(originalFileName);
-  const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const storagePath = `deals/${dealId}/${timestamp}-${safeStorageFileName}`;
-
-  const { data: uploadData, error: uploadError } = await supabase.storage
-    .from(SOURCE_FILES_BUCKET)
-    .upload(storagePath, file, {
-      cacheControl: "3600",
-      contentType: file.type || undefined,
-      upsert: false
-    });
-
-  if (uploadError) {
-    console.error("Source file upload failed", {
-      bucket: SOURCE_FILES_BUCKET,
-      originalFileName,
-      safeStorageFileName,
-      storagePath,
-      error: uploadError.message
-    });
-
+  if (deal.owner_user_id !== user.id) {
     return {
       status: "error",
-      message: `Failed to upload file: ${uploadError.message}`
+      message: "You do not own this Deal."
     };
   }
 
-  if (uploadData?.path && uploadData.path !== storagePath) {
-    console.warn("Source file upload path mismatch", {
-      bucket: SOURCE_FILES_BUCKET,
-      expectedStoragePath: storagePath,
-      uploadedPath: uploadData.path
-    });
-  }
+  const notes = getOptionalString(formData, "notes");
+  const fileType = getOptionalString(formData, "file_type");
 
   const payload: SourceFileInsert = {
     deal_id: dealId,
     property_id: null,
     file_name: originalFileName,
-    file_type: file.type || null,
+    file_type: fileType,
     document_type: documentType,
     storage_path: storagePath,
     processing_status: "uploaded",
@@ -409,7 +377,6 @@ export async function uploadDealSourceFile(
     console.error("Source file metadata insert failed", {
       bucket: SOURCE_FILES_BUCKET,
       originalFileName,
-      safeStorageFileName,
       storagePath,
       error: insertError.message
     });
@@ -429,7 +396,12 @@ export async function uploadDealSourceFile(
   }
 
   revalidatePath(`/deals/${dealId}`);
-  redirect(`/deals/${dealId}`);
+  revalidatePath(`/deals/${dealId}/sources`);
+
+  return {
+    status: "success",
+    message: "Source file uploaded."
+  };
 }
 
 export async function processDealSourceFile(dealId: string, sourceFileId: string) {

@@ -93,8 +93,7 @@ begin
   where owner_user_id is null;
 
   update storage.objects
-  set owner = p_user_id,
-      owner_id = p_user_id::text
+  set owner_id = p_user_id::text
   where bucket_id = 'source-files'
     and owner_id is null;
 end;
@@ -102,6 +101,37 @@ $$;
 
 revoke all on function private.assign_initial_owner(uuid)
   from public, anon, authenticated, service_role;
+
+-- Abort before changing any policy if the intended owner has not registered
+-- or if the one-time owner backfill was missed. Migrations are transactional,
+-- so this leaves the existing access model untouched on failure.
+do $$
+begin
+  if not exists (select 1 from auth.users) then
+    raise exception
+      'RLS activation blocked: register the initial owner before applying this migration.';
+  end if;
+
+  if exists (select 1 from public.properties where user_id is null)
+    or exists (select 1 from public.units where user_id is null)
+    or exists (select 1 from public.loans where user_id is null)
+    or exists (select 1 from public.rent_payments where user_id is null)
+    or exists (select 1 from public.loan_payments where user_id is null)
+    or exists (select 1 from public.deals where owner_user_id is null)
+    or exists (select 1 from public.ingestion_runs where owner_user_id is null)
+    or exists (select 1 from public.deal_journal_entries where owner_user_id is null)
+    or exists (select 1 from public.deal_sources where owner_user_id is null)
+    or exists (
+      select 1
+      from storage.objects
+      where bucket_id = 'source-files'
+        and owner_id is null
+    ) then
+    raise exception
+      'RLS activation blocked: run private.assign_initial_owner(user_id) and verify that no owner fields are null.';
+  end if;
+end;
+$$;
 
 drop policy if exists "Allow read properties for MVP" on public.properties;
 drop policy if exists "Allow read units for MVP" on public.units;

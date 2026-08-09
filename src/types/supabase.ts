@@ -226,6 +226,52 @@ export type DealSimulationInsert = Omit<
   updated_at?: string;
 };
 
+export type DealJournalEntryType =
+  | "consultation"
+  | "analysis"
+  | "decision"
+  | "note"
+  | "milestone"
+  | "follow_up"
+  | "system";
+
+export type DealJournalEntryRow = {
+  id: string;
+  deal_id: string;
+  ingestion_run_id?: string | null;
+  owner_user_id?: string | null;
+  entry_type: DealJournalEntryType;
+  source_channel: "chatgpt" | "property_os" | "manual" | "api" | "system";
+  external_ref?: string | null;
+  title?: string | null;
+  body_markdown: string;
+  summary?: string | null;
+  stance?: string | null;
+  confidence_score?: number | null;
+  key_points: Json;
+  risks: Json;
+  assumptions: Json;
+  decision_reason?: string | null;
+  next_action?: string | null;
+  occurred_at: string;
+  archived_at?: string | null;
+  created_at: string;
+  updated_at: string;
+  [key: string]: Json | undefined;
+};
+
+export type DealJournalEntryInsert = Omit<
+  DealJournalEntryRow,
+  "id" | "created_at" | "updated_at" | "key_points" | "risks" | "assumptions"
+> & {
+  id?: string;
+  key_points?: Json;
+  risks?: Json;
+  assumptions?: Json;
+  created_at?: string;
+  updated_at?: string;
+};
+
 export type SourceFileRow = {
   id: string;
   source_file_id?: string | null;
@@ -295,6 +341,12 @@ export type Database = {
         Row: DealSimulationRow;
         Insert: DealSimulationInsert;
         Update: Partial<DealSimulationInsert>;
+        Relationships: [];
+      };
+      deal_journal_entries: {
+        Row: DealJournalEntryRow;
+        Insert: DealJournalEntryInsert;
+        Update: Partial<DealJournalEntryInsert>;
         Relationships: [];
       };
       source_files: {

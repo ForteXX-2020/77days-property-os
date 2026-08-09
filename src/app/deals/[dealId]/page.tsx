@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DataError } from "@/components/data-error";
 import { DeleteDealButton, RestoreDealButton } from "@/components/deals/DealActions";
+import { DealJournalForm } from "@/components/deals/DealJournalForm";
 import { DealOverviewForm } from "@/components/deals/DealOverviewForm";
 import { DealPhotoGallery } from "@/components/deals/DealPhotoGallery";
 import { SourceFilesTable } from "@/components/deals/SourceFilesTable";
@@ -9,6 +10,7 @@ import { EmptyState } from "@/components/empty-state";
 import { EnvError } from "@/components/env-error";
 import {
   getDeal,
+  getDealJournalEntries,
   getDealSimulations,
   getDealSourceFiles,
   getDealUnits
@@ -19,9 +21,11 @@ import { createSourceFileSignedUrlMap } from "@/lib/sourceFiles";
 import {
   DD_STAGE_LABELS,
   DD_STAGE_OPTIONS,
+  DEAL_JOURNAL_ENTRY_TYPE_LABELS,
   type DdStage
 } from "@/lib/dealConstants";
 import type {
+  DealJournalEntryRow,
   DealRow,
   DealSimulationRow,
   DealUnitRow,
@@ -74,11 +78,12 @@ function getManualFullYield(deal: DealRow) {
 
 export default async function DealDetailPage({ params }: DealDetailPageProps) {
   try {
-    const [deal, units, simulations, sourceFiles] = await Promise.all([
+    const [deal, units, simulations, sourceFiles, journalEntries] = await Promise.all([
       getDeal(params.dealId),
       getDealUnits(params.dealId),
       getDealSimulations(params.dealId),
-      getDealSourceFiles(params.dealId)
+      getDealSourceFiles(params.dealId),
+      getDealJournalEntries(params.dealId)
     ]);
 
     if (!deal) {
@@ -101,6 +106,7 @@ export default async function DealDetailPage({ params }: DealDetailPageProps) {
         {deal.deleted_at ? <DeletedDealNotice deal={deal} /> : null}
         <DdMilestones deal={deal} />
         {!deal.deleted_at ? <DealOverview deal={deal} /> : null}
+        <DealTimeline deal={deal} entries={journalEntries} />
         <DealPhotos
           deal={deal}
           photoFiles={photoFiles}
@@ -288,6 +294,120 @@ function DealOverview({ deal }: { deal: DealRow }) {
       <DealOverviewForm deal={deal} />
     </section>
   );
+}
+
+function DealTimeline({
+  deal,
+  entries
+}: {
+  deal: DealRow;
+  entries: DealJournalEntryRow[];
+}) {
+  return (
+    <section className="rounded border border-ink/10 bg-white p-5 shadow-panel">
+      <SectionHeading eyebrow="DD History" title="Timeline and Decision Log" />
+      <p className="mt-2 text-sm text-ink/60">
+        Keep broker updates, findings, decisions, and follow-ups in chronological
+        order. DD stage changes are recorded automatically.
+      </p>
+
+      {!deal.deleted_at ? (
+        <DealJournalForm dealId={deal.id} />
+      ) : (
+        <p className="mt-4 rounded border border-ink/10 bg-paper/40 px-3 py-2 text-sm text-ink/60">
+          Restore this Deal to add timeline entries.
+        </p>
+      )}
+
+      {entries.length === 0 ? (
+        <div className="mt-5">
+          <EmptyState message="No DD timeline entries are linked to this Deal yet." />
+        </div>
+      ) : (
+        <ol className="mt-5 space-y-4 border-l-2 border-yellow-300 pl-5">
+          {entries.map((entry) => (
+            <li key={entry.id} className="relative rounded border border-ink/10 p-4">
+              <span className="absolute -left-[1.72rem] top-5 h-3 w-3 rounded-full border-2 border-white bg-yellow-400 ring-1 ring-black/20" />
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-clay">
+                    {DEAL_JOURNAL_ENTRY_TYPE_LABELS[entry.entry_type] ??
+                      entry.entry_type}
+                  </p>
+                  <h3 className="mt-1 font-semibold text-ink">
+                    {entry.title ?? "Untitled entry"}
+                  </h3>
+                </div>
+                <div className="text-left text-xs text-ink/50 sm:text-right">
+                  <p>{formatDateTime(entry.occurred_at)}</p>
+                  <p className="mt-1">Source: {entry.source_channel}</p>
+                </div>
+              </div>
+
+              <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-ink/70">
+                {formatJournalBody(entry)}
+              </p>
+
+              {entry.decision_reason || entry.next_action ? (
+                <div className="mt-4 grid gap-3 lg:grid-cols-2">
+                  {entry.decision_reason ? (
+                    <div className="rounded bg-stone-50 p-3">
+                      <p className="text-xs font-semibold uppercase text-ink/50">
+                        Decision reason
+                      </p>
+                      <p className="mt-1 whitespace-pre-wrap text-sm text-ink/70">
+                        {entry.decision_reason}
+                      </p>
+                    </div>
+                  ) : null}
+                  {entry.next_action ? (
+                    <div className="rounded bg-yellow-50 p-3">
+                      <p className="text-xs font-semibold uppercase text-ink/50">
+                        Next action
+                      </p>
+                      <p className="mt-1 whitespace-pre-wrap text-sm text-ink/70">
+                        {entry.next_action}
+                      </p>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+function formatJournalBody(entry: DealJournalEntryRow) {
+  if (Array.isArray(entry.key_points)) {
+    for (const point of entry.key_points) {
+      if (
+        point &&
+        typeof point === "object" &&
+        !Array.isArray(point) &&
+        point.kind === "dd_stage_change"
+      ) {
+        const fromStage =
+          typeof point.from === "string"
+            ? DD_STAGE_LABELS[point.from as DdStage] ?? point.from
+            : null;
+        const toStage =
+          typeof point.to === "string"
+            ? DD_STAGE_LABELS[point.to as DdStage] ?? point.to
+            : null;
+
+        if (toStage) {
+          return fromStage
+            ? `DD stage: ${fromStage} → ${toStage}`
+            : `DD stage set to ${toStage}`;
+        }
+      }
+    }
+  }
+
+  return entry.body_markdown;
 }
 
 function DealPhotos({

@@ -8,6 +8,7 @@ import {
 } from "@/lib/dealMetrics";
 import {
   DD_STAGE_OPTIONS,
+  MANUAL_DEAL_JOURNAL_ENTRY_TYPE_OPTIONS,
   SOURCE_FILE_DOCUMENT_TYPE_OPTIONS
 } from "@/lib/dealConstants";
 import { generateDealAiDraft } from "@/lib/sourceFileAiDraft";
@@ -25,7 +26,12 @@ import {
   SOURCE_FILE_MAX_UPLOAD_BYTES
 } from "@/lib/sourceFilePresentation";
 import { createSupabaseClient } from "@/lib/supabaseClient";
-import type { DealInsert, Json, SourceFileInsert } from "@/types/supabase";
+import type {
+  DealInsert,
+  DealJournalEntryInsert,
+  Json,
+  SourceFileInsert
+} from "@/types/supabase";
 
 export type CreateDealActionState = {
   status: "idle" | "error";
@@ -44,6 +50,11 @@ export type ApplyDealDraftActionState = {
 };
 
 export type UpdateDealOverviewActionState = {
+  status: "idle" | "success" | "error";
+  message: string;
+};
+
+export type CreateDealJournalEntryActionState = {
   status: "idle" | "success" | "error";
   message: string;
 };
@@ -142,6 +153,43 @@ function getDdStage(formData: FormData) {
   }
 
   return value;
+}
+
+function getManualDealJournalEntryType(formData: FormData) {
+  const value = getRequiredString(formData, "entry_type");
+
+  if (
+    !MANUAL_DEAL_JOURNAL_ENTRY_TYPE_OPTIONS.includes(
+      value as (typeof MANUAL_DEAL_JOURNAL_ENTRY_TYPE_OPTIONS)[number]
+    )
+  ) {
+    throw new Error("entry_type is invalid.");
+  }
+
+  return value as (typeof MANUAL_DEAL_JOURNAL_ENTRY_TYPE_OPTIONS)[number];
+}
+
+function getJournalOccurredAt(formData: FormData) {
+  const occurredOn = getOptionalString(formData, "occurred_on");
+
+  if (!occurredOn) {
+    return new Date().toISOString();
+  }
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(occurredOn)) {
+    throw new Error("occurred_on must be a valid date.");
+  }
+
+  const occurredAt = new Date(`${occurredOn}T12:00:00.000Z`);
+
+  if (
+    Number.isNaN(occurredAt.getTime()) ||
+    occurredAt.toISOString().slice(0, 10) !== occurredOn
+  ) {
+    throw new Error("occurred_on must be a valid date.");
+  }
+
+  return occurredAt.toISOString();
 }
 
 function getMetricInput(formData: FormData) {
@@ -313,6 +361,7 @@ export async function updateDealOverview(
     })
     .eq("id", dealId)
     .eq("owner_user_id", user.id)
+    .is("deleted_at", null)
     .select("id")
     .maybeSingle();
 
@@ -324,13 +373,116 @@ export async function updateDealOverview(
   }
 
   if (!updatedDeal) {
-    return { status: "error", message: "Owned Deal was not found." };
+    return { status: "error", message: "Active owned Deal was not found." };
   }
 
   revalidatePath("/deals");
   revalidatePath(`/deals/${dealId}`);
 
   return { status: "success", message: "Deal overview updated." };
+}
+
+export async function createDealJournalEntry(
+  dealId: string,
+  _previousState: CreateDealJournalEntryActionState,
+  formData: FormData
+): Promise<CreateDealJournalEntryActionState> {
+  let entryType: (typeof MANUAL_DEAL_JOURNAL_ENTRY_TYPE_OPTIONS)[number];
+  let bodyMarkdown: string;
+  let occurredAt: string;
+
+  try {
+    entryType = getManualDealJournalEntryType(formData);
+    bodyMarkdown = getRequiredString(formData, "body_markdown");
+    occurredAt = getJournalOccurredAt(formData);
+  } catch (error) {
+    return {
+      status: "error",
+      message: error instanceof Error ? error.message : "Invalid timeline entry."
+    };
+  }
+
+  const title = getOptionalString(formData, "title");
+  const decisionReason = getOptionalString(formData, "decision_reason");
+  const nextAction = getOptionalString(formData, "next_action");
+
+  if (title && title.length > 160) {
+    return { status: "error", message: "Title must be 160 characters or less." };
+  }
+
+  if (bodyMarkdown.length > 10000) {
+    return { status: "error", message: "Entry must be 10,000 characters or less." };
+  }
+
+  if (decisionReason && decisionReason.length > 5000) {
+    return {
+      status: "error",
+      message: "Decision reason must be 5,000 characters or less."
+    };
+  }
+
+  if (nextAction && nextAction.length > 2000) {
+    return {
+      status: "error",
+      message: "Next action must be 2,000 characters or less."
+    };
+  }
+
+  const supabase = createSupabaseClient();
+  const {
+    data: { user },
+    error: userError
+  } = await supabase.auth.getUser();
+
+  if (userError || !user) {
+    return { status: "error", message: "Authentication is required." };
+  }
+
+  const { data: deal, error: dealError } = await supabase
+    .from("deals")
+    .select("id")
+    .eq("id", dealId)
+    .eq("owner_user_id", user.id)
+    .is("deleted_at", null)
+    .maybeSingle();
+
+  if (dealError) {
+    return {
+      status: "error",
+      message: `Failed to validate Deal ownership: ${dealError.message}`
+    };
+  }
+
+  if (!deal) {
+    return { status: "error", message: "Active owned Deal was not found." };
+  }
+
+  const payload: DealJournalEntryInsert = {
+    deal_id: dealId,
+    owner_user_id: user.id,
+    entry_type: entryType,
+    source_channel: "manual",
+    title,
+    body_markdown: bodyMarkdown,
+    decision_reason: decisionReason,
+    next_action: nextAction,
+    occurred_at: occurredAt
+  };
+
+  const { error } = await supabase
+    .from("deal_journal_entries")
+    .insert(payload);
+
+  if (error) {
+    return {
+      status: "error",
+      message: `Failed to add timeline entry: ${error.message}`
+    };
+  }
+
+  revalidatePath(`/deals/${dealId}`);
+
+  return { status: "success", message: "Timeline entry added." };
 }
 
 export async function setDealCoverPhoto(

@@ -48,6 +48,8 @@ npm run dev
    and Simulation candidates.
 5. Upload property images with document type `photos`, then select a private
    Storage-backed representative image on the Deal detail page.
+6. Add notes, decisions, and follow-ups to the DD timeline. DD stage changes
+   append milestone entries automatically.
 
 Supabase Auth and ownership-scoped RLS protect portfolio, DD, research-history,
 Storage, and view access. Use this rollout order for an existing workspace:
@@ -65,9 +67,10 @@ select private.assign_initial_owner('<AUTH_USER_UUID>'::uuid);
    `source-files` contain no null values.
 5. Apply `20260806065104_secure_authenticated_workspace.sql`, then
    `20260809163615_add_deal_listing_cards.sql`, then
-   `20260809165550_add_deal_cover_source_and_five_stage_dd.sql`.
+   `20260809165550_add_deal_cover_source_and_five_stage_dd.sql`, then
+   `20260809175818_add_deal_dd_timeline_trigger.sql`.
 6. Smoke-test the dashboard, Deal cards/detail, listing links, source-file
-   upload/download, and Review & Apply.
+   upload/download, DD timeline, stage history, and Review & Apply.
 
 The RLS migration aborts before changing policies if no Auth user exists or any
 owner field is still null. The helper assigns only existing unowned rows. Do not

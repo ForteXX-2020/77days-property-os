@@ -46,6 +46,25 @@ export const DD_STAGE_LABELS: Record<DdStage, string> = {
   settlement: "決済"
 };
 
+export const MANUAL_DEAL_JOURNAL_ENTRY_TYPE_OPTIONS = [
+  "note",
+  "decision",
+  "follow_up"
+] as const;
+
+export type ManualDealJournalEntryType =
+  (typeof MANUAL_DEAL_JOURNAL_ENTRY_TYPE_OPTIONS)[number];
+
+export const DEAL_JOURNAL_ENTRY_TYPE_LABELS: Record<string, string> = {
+  consultation: "Consultation",
+  analysis: "Analysis",
+  decision: "Decision",
+  note: "Note",
+  milestone: "DD milestone",
+  follow_up: "Follow-up",
+  system: "System"
+};
+
 export const SOURCE_FILE_DOCUMENT_TYPE_OPTIONS = [
   "sales_sheet",
   "rent_roll",

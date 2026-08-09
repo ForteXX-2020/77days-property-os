@@ -122,6 +122,7 @@ export type DealRow = {
   source_media?: string | null;
   source_url?: string | null;
   cover_image_url?: string | null;
+  cover_source_file_id?: string | null;
   dd_stage: string;
   broker_name?: string | null;
   property_type?: string | null;

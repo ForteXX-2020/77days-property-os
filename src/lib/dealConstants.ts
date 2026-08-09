@@ -29,27 +29,21 @@ export const FINAL_DECISION_OPTIONS = [
 ] as const;
 
 export const DD_STAGE_OPTIONS = [
-  "initial_review",
-  "document_collection",
-  "underwriting",
-  "site_visit",
-  "offer",
-  "financing",
-  "closing",
-  "complete"
+  "inquiry",
+  "additional_documents",
+  "application",
+  "contracted",
+  "settlement"
 ] as const;
 
 export type DdStage = (typeof DD_STAGE_OPTIONS)[number];
 
 export const DD_STAGE_LABELS: Record<DdStage, string> = {
-  initial_review: "Initial review",
-  document_collection: "Documents",
-  underwriting: "Underwriting",
-  site_visit: "Site visit",
-  offer: "Offer",
-  financing: "Financing",
-  closing: "Closing",
-  complete: "Complete"
+  inquiry: "問い合わせ",
+  additional_documents: "追加資料請求",
+  application: "申し込み",
+  contracted: "契約済",
+  settlement: "決済"
 };
 
 export const SOURCE_FILE_DOCUMENT_TYPE_OPTIONS = [

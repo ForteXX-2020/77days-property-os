@@ -6,7 +6,10 @@ import {
   normalizeDealMetrics,
   parseDealNumberInput
 } from "@/lib/dealMetrics";
-import { SOURCE_FILE_DOCUMENT_TYPE_OPTIONS } from "@/lib/dealConstants";
+import {
+  DD_STAGE_OPTIONS,
+  SOURCE_FILE_DOCUMENT_TYPE_OPTIONS
+} from "@/lib/dealConstants";
 import { generateDealAiDraft } from "@/lib/sourceFileAiDraft";
 import {
   getSourceFileParserKind,
@@ -37,6 +40,11 @@ export type UploadDealSourceFileActionState = {
 
 export type ApplyDealDraftActionState = {
   status: "idle" | "error";
+  message: string;
+};
+
+export type UpdateDealOverviewActionState = {
+  status: "idle" | "success" | "error";
   message: string;
 };
 
@@ -110,6 +118,32 @@ function getOptionalString(formData: FormData, key: string) {
   return value.trim();
 }
 
+function getOptionalHttpUrl(formData: FormData, key: string) {
+  const value = getOptionalString(formData, key);
+
+  if (!value) {
+    return null;
+  }
+
+  const url = new URL(value);
+
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new Error(`${key} must use http or https.`);
+  }
+
+  return url.toString();
+}
+
+function getDdStage(formData: FormData) {
+  const value = getRequiredString(formData, "dd_stage");
+
+  if (!DD_STAGE_OPTIONS.includes(value as (typeof DD_STAGE_OPTIONS)[number])) {
+    throw new Error("dd_stage is invalid.");
+  }
+
+  return value;
+}
+
 function getMetricInput(formData: FormData) {
   const fields = [
     { key: "asking_price", label: "Asking price" },
@@ -168,9 +202,15 @@ export async function createDeal(
   formData: FormData
 ): Promise<CreateDealActionState> {
   let dealName: string;
+  let sourceUrl: string | null;
+  let coverImageUrl: string | null;
+  let ddStage: string;
 
   try {
     dealName = getRequiredString(formData, "deal_name");
+    sourceUrl = getOptionalHttpUrl(formData, "source_url");
+    coverImageUrl = getOptionalHttpUrl(formData, "cover_image_url");
+    ddStage = getDdStage(formData);
   } catch (error) {
     return {
       status: "error",
@@ -195,6 +235,9 @@ export async function createDeal(
     deal_name: dealName,
     property_name: getOptionalString(formData, "property_name"),
     address: getOptionalString(formData, "address"),
+    source_url: sourceUrl,
+    cover_image_url: coverImageUrl,
+    dd_stage: ddStage,
     asking_price: normalizedMetrics.values.asking_price,
     monthly_rent_full: normalizedMetrics.values.monthly_rent_full,
     annual_rent_full: normalizedMetrics.values.annual_rent_full,
@@ -229,6 +272,65 @@ export async function createDeal(
   }
 
   redirect(`/deals/${data.id}`);
+}
+
+export async function updateDealOverview(
+  dealId: string,
+  _previousState: UpdateDealOverviewActionState,
+  formData: FormData
+): Promise<UpdateDealOverviewActionState> {
+  let sourceUrl: string | null;
+  let coverImageUrl: string | null;
+  let ddStage: string;
+
+  try {
+    sourceUrl = getOptionalHttpUrl(formData, "source_url");
+    coverImageUrl = getOptionalHttpUrl(formData, "cover_image_url");
+    ddStage = getDdStage(formData);
+  } catch (error) {
+    return {
+      status: "error",
+      message: error instanceof Error ? error.message : "Invalid Deal overview."
+    };
+  }
+
+  const supabase = createSupabaseClient();
+  const {
+    data: { user },
+    error: userError
+  } = await supabase.auth.getUser();
+
+  if (userError || !user) {
+    return { status: "error", message: "Authentication is required." };
+  }
+
+  const { data: updatedDeal, error } = await supabase
+    .from("deals")
+    .update({
+      source_url: sourceUrl,
+      cover_image_url: coverImageUrl,
+      dd_stage: ddStage
+    })
+    .eq("id", dealId)
+    .eq("owner_user_id", user.id)
+    .select("id")
+    .maybeSingle();
+
+  if (error) {
+    return {
+      status: "error",
+      message: `Failed to update Deal overview: ${error.message}`
+    };
+  }
+
+  if (!updatedDeal) {
+    return { status: "error", message: "Owned Deal was not found." };
+  }
+
+  revalidatePath("/deals");
+  revalidatePath(`/deals/${dealId}`);
+
+  return { status: "success", message: "Deal overview updated." };
 }
 
 export async function softDeleteDeal(dealId: string) {

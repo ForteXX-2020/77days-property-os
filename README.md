@@ -61,8 +61,10 @@ select private.assign_initial_owner('<AUTH_USER_UUID>'::uuid);
 
 4. Verify that the workspace owner columns and `storage.objects.owner_id` for
    `source-files` contain no null values.
-5. Apply `20260806065104_secure_authenticated_workspace.sql` and smoke-test the
-   dashboard, Deal list/detail, source-file upload/download, and Review & Apply.
+5. Apply `20260806065104_secure_authenticated_workspace.sql`, then
+   `20260809163615_add_deal_listing_cards.sql`.
+6. Smoke-test the dashboard, Deal cards/detail, listing links, source-file
+   upload/download, and Review & Apply.
 
 The RLS migration aborts before changing policies if no Auth user exists or any
 owner field is still null. The helper assigns only existing unowned rows. Do not

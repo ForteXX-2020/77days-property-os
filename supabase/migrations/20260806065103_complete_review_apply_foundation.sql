@@ -11,7 +11,9 @@ alter table public.deals
   add column if not exists land_area numeric(14, 2) null,
   add column if not exists building_area numeric(14, 2) null,
   add column if not exists nearest_station text null,
-  add column if not exists walk_minutes integer null;
+  add column if not exists walk_minutes integer null,
+  add column if not exists cover_image_url text null,
+  add column if not exists dd_stage text not null default 'initial_review';
 
 alter table public.deal_units
   add column if not exists source_file_id uuid null
@@ -79,6 +81,26 @@ $$;
 
 do $$
 begin
+  alter table public.deals
+    add constraint deals_dd_stage_check
+    check (
+      dd_stage in (
+        'initial_review',
+        'document_collection',
+        'underwriting',
+        'site_visit',
+        'offer',
+        'financing',
+        'closing',
+        'complete'
+      )
+    );
+exception when duplicate_object then null;
+end;
+$$;
+
+do $$
+begin
   alter table public.deal_units
     add constraint deal_units_rent_current_non_negative
     check (rent_current is null or rent_current >= 0);
@@ -115,6 +137,10 @@ $$;
 
 create index if not exists deals_owner_user_id_idx
   on public.deals(owner_user_id);
+
+create index if not exists deals_dd_stage_updated_at_idx
+  on public.deals(dd_stage, updated_at desc)
+  where deleted_at is null;
 
 create index if not exists deal_units_source_file_id_idx
   on public.deal_units(source_file_id);

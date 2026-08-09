@@ -28,6 +28,30 @@ export const FINAL_DECISION_OPTIONS = [
   "hold"
 ] as const;
 
+export const DD_STAGE_OPTIONS = [
+  "initial_review",
+  "document_collection",
+  "underwriting",
+  "site_visit",
+  "offer",
+  "financing",
+  "closing",
+  "complete"
+] as const;
+
+export type DdStage = (typeof DD_STAGE_OPTIONS)[number];
+
+export const DD_STAGE_LABELS: Record<DdStage, string> = {
+  initial_review: "Initial review",
+  document_collection: "Documents",
+  underwriting: "Underwriting",
+  site_visit: "Site visit",
+  offer: "Offer",
+  financing: "Financing",
+  closing: "Closing",
+  complete: "Complete"
+};
+
 export const SOURCE_FILE_DOCUMENT_TYPE_OPTIONS = [
   "sales_sheet",
   "rent_roll",

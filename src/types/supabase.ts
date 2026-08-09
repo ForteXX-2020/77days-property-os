@@ -121,6 +121,8 @@ export type DealRow = {
   address?: string | null;
   source_media?: string | null;
   source_url?: string | null;
+  cover_image_url?: string | null;
+  dd_stage: string;
   broker_name?: string | null;
   property_type?: string | null;
   asking_price?: number | null;

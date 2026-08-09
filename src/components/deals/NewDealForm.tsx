@@ -5,6 +5,8 @@ import { useFormState } from "react-dom";
 import { createDeal } from "@/app/deals/actions";
 import type { CreateDealActionState } from "@/app/deals/actions";
 import {
+  DD_STAGE_LABELS,
+  DD_STAGE_OPTIONS,
   DEAL_STATUS_OPTIONS,
   FINAL_DECISION_OPTIONS,
   PROPERTY_TYPE_OPTIONS
@@ -284,6 +286,18 @@ export function NewDealForm() {
         />
         <TextField label="Property name" name="property_name" />
         <TextField label="Address" name="address" />
+        <TextField
+          label="Listing URL"
+          name="source_url"
+          type="url"
+          placeholder="https://..."
+        />
+        <TextField
+          label="Cover image URL"
+          name="cover_image_url"
+          type="url"
+          placeholder="https://.../property.jpg"
+        />
         <label className="block">
           <span className="text-sm font-medium text-ink/70">Property type</span>
           <select
@@ -376,7 +390,22 @@ export function NewDealForm() {
         </div>
       ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-4 lg:grid-cols-3">
+        <label className="block">
+          <span className="text-sm font-medium text-ink/70">DD stage</span>
+          <select
+            name="dd_stage"
+            defaultValue="initial_review"
+            className="mt-1 w-full rounded border border-ink/15 bg-white px-3 py-2 text-sm text-ink"
+          >
+            {DD_STAGE_OPTIONS.map((option) => (
+              <option key={option} value={option}>
+                {DD_STAGE_LABELS[option]}
+              </option>
+            ))}
+          </select>
+        </label>
+
         <label className="block">
           <span className="text-sm font-medium text-ink/70">Status</span>
           <select
@@ -503,11 +532,13 @@ function RentMetricSection({
 function TextField({
   label,
   name,
+  type = "text",
   required = false,
   placeholder
 }: {
   label: string;
   name: string;
+  type?: "text" | "url";
   required?: boolean;
   placeholder?: string;
 }) {
@@ -516,7 +547,7 @@ function TextField({
       <span className="text-sm font-medium text-ink/70">{label}</span>
       <input
         name={name}
-        type="text"
+        type={type}
         required={required}
         placeholder={placeholder}
         className="mt-1 w-full rounded border border-ink/15 px-3 py-2 text-sm text-ink"

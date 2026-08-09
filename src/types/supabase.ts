@@ -115,11 +115,14 @@ export type PropertyExpenseInsert = Omit<
 
 export type DealRow = {
   id: string;
+  owner_user_id?: string | null;
   deal_name: string;
   property_name?: string | null;
   address?: string | null;
   source_media?: string | null;
   source_url?: string | null;
+  cover_image_url?: string | null;
+  dd_stage: string;
   broker_name?: string | null;
   property_type?: string | null;
   asking_price?: number | null;
@@ -134,6 +137,12 @@ export type DealRow = {
   annual_rent_current?: number | null;
   structure?: string | null;
   total_units?: number | null;
+  built_year?: number | null;
+  building_age?: number | null;
+  land_area?: number | null;
+  building_area?: number | null;
+  nearest_station?: string | null;
+  walk_minutes?: number | null;
   status: string;
   final_decision?: string | null;
   memo?: string | null;
@@ -155,11 +164,17 @@ export type DealInsert = Omit<DealRow, "id" | "created_at" | "updated_at"> & {
 export type DealUnitRow = {
   id: string;
   deal_id: string;
+  source_file_id?: string | null;
   unit_name: string;
   floor_area?: number | null;
   layout?: string | null;
   rent_amount?: number | null;
+  rent_current?: number | null;
   common_fee?: number | null;
+  parking_fee?: number | null;
+  other_fee?: number | null;
+  total_monthly_rent?: number | null;
+  tenant_name_masked?: string | null;
   occupancy_status?: string | null;
   lease_status?: string | null;
   notes?: string | null;
@@ -180,6 +195,7 @@ export type DealUnitInsert = Omit<
 export type DealSimulationRow = {
   id: string;
   deal_id: string;
+  source_file_id?: string | null;
   scenario_name: string;
   purchase_price?: number | null;
   acquisition_cost_amount?: number | null;
@@ -225,6 +241,9 @@ export type SourceFileRow = {
   estimated_cost?: number | null;
   processed_at?: string | null;
   review_status: string;
+  reviewed_at?: string | null;
+  reviewed_by?: string | null;
+  applied_at?: string | null;
   notes?: string | null;
   created_at: string;
   updated_at: string;
@@ -242,6 +261,7 @@ export type SourceFileInsert = Omit<
 
 export type GenericPropertyRow = {
   property_id: string;
+  user_id?: string | null;
   property_code?: string | null;
   property_name?: string | null;
   [key: string]: Json | undefined;
@@ -249,6 +269,7 @@ export type GenericPropertyRow = {
 
 export type GenericUnitRow = {
   unit_id: string;
+  user_id?: string | null;
   property_id: string;
   unit_name?: string | null;
   [key: string]: Json | undefined;
@@ -338,7 +359,18 @@ export type Database = {
         Relationships: [];
       };
     };
-    Functions: Record<string, never>;
+    Functions: {
+      apply_deal_source_draft: {
+        Args: {
+          p_deal_id: string;
+          p_source_file_id: string;
+          p_deal_patch: Json;
+          p_units: Json;
+          p_simulation: Json;
+        };
+        Returns: Json;
+      };
+    };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
   };

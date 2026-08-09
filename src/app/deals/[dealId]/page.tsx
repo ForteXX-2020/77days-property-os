@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DataError } from "@/components/data-error";
 import { DeleteDealButton, RestoreDealButton } from "@/components/deals/DealActions";
+import { DealOverviewForm } from "@/components/deals/DealOverviewForm";
 import { SourceFilesTable } from "@/components/deals/SourceFilesTable";
 import { EmptyState } from "@/components/empty-state";
 import { EnvError } from "@/components/env-error";
@@ -13,6 +14,11 @@ import {
 } from "@/lib/data";
 import { MissingEnvError } from "@/lib/env";
 import { formatJpy, formatNumber, formatPercent, formatRatio } from "@/lib/format";
+import {
+  DD_STAGE_LABELS,
+  DD_STAGE_OPTIONS,
+  type DdStage
+} from "@/lib/dealConstants";
 import type {
   DealRow,
   DealSimulationRow,
@@ -81,7 +87,8 @@ export default async function DealDetailPage({ params }: DealDetailPageProps) {
       <div className="space-y-6">
         <DealHero deal={deal} />
         {deal.deleted_at ? <DeletedDealNotice deal={deal} /> : null}
-        <DdMilestones />
+        <DdMilestones deal={deal} />
+        {!deal.deleted_at ? <DealOverview deal={deal} /> : null}
         <KeyMetrics deal={deal} units={units} sourceFiles={sourceFiles} />
         <SourceFilesList dealId={deal.id} sourceFiles={sourceFiles} />
         <RentRollList units={units} />
@@ -118,6 +125,26 @@ function DealHero({ deal }: { deal: DealRow }) {
           <DeleteDealButton dealId={deal.id} />
         )}
       </div>
+      <div
+        role="img"
+        aria-label={
+          deal.cover_image_url
+            ? `${deal.property_name ?? deal.deal_name} cover`
+            : "No property photo"
+        }
+        className="mt-4 aspect-video max-h-[28rem] w-full rounded-lg border border-ink/10 bg-gradient-to-br from-stone-200 via-stone-100 to-yellow-100 bg-cover bg-center"
+        style={
+          deal.cover_image_url
+            ? { backgroundImage: `url(${JSON.stringify(deal.cover_image_url)})` }
+            : undefined
+        }
+      >
+        {!deal.cover_image_url ? (
+          <div className="flex h-full items-center justify-center font-semibold text-ink/40">
+            No property photo
+          </div>
+        ) : null}
+      </div>
       <div className="mt-4 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <p className="text-sm font-semibold uppercase tracking-wide text-clay">
@@ -132,8 +159,26 @@ function DealHero({ deal }: { deal: DealRow }) {
         </div>
         <div className="grid gap-2 text-sm text-ink/70 sm:text-right">
           <p>
+            <span className="font-semibold text-ink">DD stage:</span>{" "}
+            {DD_STAGE_LABELS[
+              (deal.dd_stage ?? "initial_review") as DdStage
+            ] ?? deal.dd_stage}
+          </p>
+          <p>
             <span className="font-semibold text-ink">Status:</span> {deal.status}
           </p>
+          {deal.source_url ? (
+            <p>
+              <a
+                href={deal.source_url}
+                target="_blank"
+                rel="noreferrer"
+                className="font-semibold text-black underline-offset-4 hover:underline"
+              >
+                Open listing
+              </a>
+            </p>
+          ) : null}
           <p>
             <span className="font-semibold text-ink">Decision:</span>{" "}
             {formatText(deal.final_decision)}
@@ -174,25 +219,50 @@ function DeletedDealNotice({ deal }: { deal: DealRow }) {
   );
 }
 
-function DdMilestones() {
-  const milestones = [
-    "Source files received",
-    "Rent roll reviewed",
-    "Simulation reviewed",
-    "Decision memo prepared"
-  ];
+function DdMilestones({ deal }: { deal: DealRow }) {
+  const currentIndex = DD_STAGE_OPTIONS.indexOf(
+    (deal.dd_stage ?? "initial_review") as DdStage
+  );
 
   return (
     <section className="rounded border border-ink/10 bg-white p-5 shadow-panel">
       <SectionHeading eyebrow="DD Milestones" title="Review Checklist" />
       <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {milestones.map((milestone) => (
-          <div key={milestone} className="rounded border border-ink/10 p-3">
-            <p className="text-sm font-medium text-ink">{milestone}</p>
-            <p className="mt-1 text-xs text-ink/50">Placeholder</p>
+        {DD_STAGE_OPTIONS.map((stage, index) => (
+          <div
+            key={stage}
+            className={`rounded border p-3 ${
+              index === currentIndex
+                ? "border-yellow-400 bg-yellow-50"
+                : "border-ink/10"
+            }`}
+          >
+            <p className="text-sm font-medium text-ink">
+              {DD_STAGE_LABELS[stage]}
+            </p>
+            <p className="mt-1 text-xs text-ink/50">
+              {index < currentIndex
+                ? "Complete"
+                : index === currentIndex
+                  ? "Current"
+                  : "Upcoming"}
+            </p>
           </div>
         ))}
       </div>
+    </section>
+  );
+}
+
+function DealOverview({ deal }: { deal: DealRow }) {
+  return (
+    <section className="rounded border border-ink/10 bg-white p-5 shadow-panel">
+      <SectionHeading eyebrow="Deal Overview" title="Listing, Photo, and Stage" />
+      <p className="mt-2 text-sm text-ink/60">
+        Add the canonical listing and a 16:9-friendly property photo URL, then
+        keep the DD stage current.
+      </p>
+      <DealOverviewForm deal={deal} />
     </section>
   );
 }

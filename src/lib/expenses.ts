@@ -1,4 +1,5 @@
 import { createSupabaseClient } from "@/lib/supabaseClient";
+import { getPropertyLabel, getUnitLabel } from "@/lib/expenseLabels";
 import type {
   GenericPropertyRow,
   GenericUnitRow,
@@ -65,13 +66,4 @@ export async function getPropertyExpenses(): Promise<PropertyExpenseRow[]> {
   return data ?? [];
 }
 
-export function getPropertyLabel(property: GenericPropertyRow) {
-  const code = property.property_code;
-  const name = property.property_name;
-
-  return [code, name].filter(Boolean).join(" - ") || property.property_id;
-}
-
-export function getUnitLabel(unit: GenericUnitRow) {
-  return unit.unit_name ?? unit.unit_id;
-}
+export { getPropertyLabel, getUnitLabel } from "@/lib/expenseLabels";

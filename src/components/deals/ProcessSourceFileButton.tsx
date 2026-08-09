@@ -37,7 +37,7 @@ export function ProcessSourceFileButton({
         }}
         className="rounded border border-ink/20 px-3 py-1 text-xs font-semibold text-black transition hover:bg-paper disabled:cursor-not-allowed disabled:opacity-50"
       >
-        {pending ? "Processing..." : "Process"}
+        {pending ? "Processing..." : "Process / OCR"}
       </button>
       {error ? <p className="max-w-48 text-xs text-red-700">{error}</p> : null}
     </div>

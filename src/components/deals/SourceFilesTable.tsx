@@ -6,7 +6,7 @@ import {
   getSourceFileUnsupportedReason,
   isSourceFileParserSupported
 } from "@/lib/sourceFileParser";
-import { formatSourceFileDocumentType } from "@/lib/sourceFiles";
+import { formatSourceFileDocumentType } from "@/lib/sourceFilePresentation";
 import type { SourceFileRow } from "@/types/supabase";
 
 function formatText(value: string | null | undefined) {

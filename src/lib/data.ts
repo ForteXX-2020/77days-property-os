@@ -1,6 +1,7 @@
 import { createSupabaseClient } from "@/lib/supabaseClient";
 import type {
   AlertView,
+  DealJournalEntryRow,
   DealRow,
   DealSimulationRow,
   DealUnitRow,
@@ -176,6 +177,26 @@ export async function getDealSimulations(
 
   if (error) {
     throw toDataError("deal_simulations", error.message);
+  }
+
+  return data ?? [];
+}
+
+export async function getDealJournalEntries(
+  dealId: string
+): Promise<DealJournalEntryRow[]> {
+  const supabase = createSupabaseClient();
+
+  const { data, error } = await supabase
+    .from("deal_journal_entries")
+    .select("*")
+    .eq("deal_id", dealId)
+    .is("archived_at", null)
+    .order("occurred_at", { ascending: false, nullsFirst: false })
+    .order("created_at", { ascending: false, nullsFirst: false });
+
+  if (error) {
+    throw toDataError("deal_journal_entries", error.message);
   }
 
   return data ?? [];

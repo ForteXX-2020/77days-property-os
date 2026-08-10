@@ -51,27 +51,45 @@ export default async function RootLayout({
                 <p className="mt-1 text-sm text-ink/60">Portfolio MVP</p>
               </div>
             </Link>
-            {userEmail ? (
-              <div className="flex flex-col gap-2 sm:items-end">
-                <nav className="flex flex-wrap gap-2">
-                  {navItems.map((item) => (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      className="rounded border border-ink/10 bg-white px-3 py-2 text-sm font-medium text-black shadow-sm transition hover:border-moss/40 hover:text-ink"
-                    >
-                      {item.label}
-                    </Link>
-                  ))}
-                  <form action={logout}>
-                    <button className="rounded border border-ink/10 bg-white px-3 py-2 text-sm font-medium text-black shadow-sm transition hover:border-red-300 hover:text-red-700">
-                      ログアウト
-                    </button>
-                  </form>
-                </nav>
-                <p className="text-xs text-ink/50">{userEmail}</p>
-              </div>
-            ) : null}
+            <div className="flex flex-col gap-2 sm:items-end">
+              {userEmail ? (
+                <>
+                  <nav className="flex flex-wrap gap-2" aria-label="メインナビゲーション">
+                    {navItems.map((item) => (
+                      <Link
+                        key={item.href}
+                        href={item.href}
+                        className="rounded border border-ink/10 bg-white px-3 py-2 text-sm font-medium text-black shadow-sm transition hover:border-moss/40 hover:text-ink"
+                      >
+                        {item.label}
+                      </Link>
+                    ))}
+                    <form action={logout}>
+                      <button className="rounded border border-ink/10 bg-white px-3 py-2 text-sm font-medium text-black shadow-sm transition hover:border-red-300 hover:text-red-700">
+                        ログアウト
+                      </button>
+                    </form>
+                  </nav>
+                  <p className="flex items-center gap-2 text-xs text-ink/60">
+                    <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
+                    <span>ログイン中：{userEmail}</span>
+                  </p>
+                </>
+              ) : (
+                <div className="flex items-center gap-3">
+                  <p className="flex items-center gap-2 text-xs text-ink/60">
+                    <span className="h-2 w-2 rounded-full bg-ink/25" aria-hidden="true" />
+                    <span>未ログイン</span>
+                  </p>
+                  <Link
+                    href="/login"
+                    className="rounded-lg border-2 border-black bg-yellow-400 px-4 py-2 text-sm font-semibold text-black shadow-sm transition hover:bg-yellow-300"
+                  >
+                    ログイン
+                  </Link>
+                </div>
+              )}
+            </div>
           </header>
           <main className="flex-1 py-6 sm:py-8">{children}</main>
         </div>

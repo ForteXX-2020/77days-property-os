@@ -22,6 +22,14 @@ function loginRedirect(message: string, type: "error" | "message" = "error") {
   redirect(`/login?${type}=${encodeURIComponent(message)}`);
 }
 
+function getSafeNext(formData: FormData) {
+  const next = formData.get("next");
+
+  return typeof next === "string" && next.startsWith("/") && !next.startsWith("//")
+    ? next
+    : "/dashboard";
+}
+
 export async function login(formData: FormData) {
   let credentials: ReturnType<typeof getCredentials>;
 
@@ -38,7 +46,7 @@ export async function login(formData: FormData) {
     loginRedirect(`ログインできませんでした: ${error.message}`);
   }
 
-  redirect("/dashboard");
+  redirect(getSafeNext(formData));
 }
 
 export async function signup(formData: FormData) {
@@ -51,14 +59,20 @@ export async function signup(formData: FormData) {
   }
 
   const supabase = createSupabaseClient();
-  const { data, error } = await supabase.auth.signUp(credentials!);
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
+  const { data, error } = await supabase.auth.signUp({
+    ...credentials!,
+    options: siteUrl
+      ? { emailRedirectTo: `${siteUrl.replace(/\/$/, "")}/auth/confirm` }
+      : undefined
+  });
 
   if (error) {
     loginRedirect(`アカウントを作成できませんでした: ${error.message}`);
   }
 
   if (data.session) {
-    redirect("/dashboard");
+    redirect(getSafeNext(formData));
   }
 
   loginRedirect(

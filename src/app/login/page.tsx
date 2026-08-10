@@ -4,6 +4,7 @@ type LoginPageProps = {
   searchParams: {
     error?: string;
     message?: string;
+    next?: string;
   };
 };
 
@@ -31,6 +32,7 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
         ) : null}
 
         <form className="mt-6 space-y-4">
+          <input type="hidden" name="next" value={searchParams.next ?? "/dashboard"} />
           <label className="block text-sm font-semibold text-ink">
             メールアドレス
             <input

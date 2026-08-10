@@ -49,7 +49,11 @@ export async function updateSession(request: NextRequest) {
 
   if (user && pathname === "/login") {
     const url = request.nextUrl.clone();
-    url.pathname = "/dashboard";
+    const requestedNext = request.nextUrl.searchParams.get("next");
+    url.pathname =
+      requestedNext?.startsWith("/") && !requestedNext.startsWith("//")
+        ? requestedNext
+        : "/dashboard";
     url.search = "";
     return NextResponse.redirect(url);
   }
